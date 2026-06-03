@@ -1,0 +1,283 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  MANAGER
+  STAFF
+}
+
+enum AssetType {
+  POOL_TABLE
+  PS5_STATION
+}
+
+enum AssetStatus {
+  AVAILABLE
+  OCCUPIED
+  MAINTENANCE
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+}
+
+enum SessionStatus {
+  ACTIVE
+  PAUSED
+  ENDED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  REFUNDED
+  FAILED
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum InventoryCategory {
+  SNACK
+  DRINK
+  COFFEE
+  ENERGY_DRINK
+}
+
+enum TournamentStatus {
+  DRAFT
+  REGISTRATION_OPEN
+  LIVE
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String
+  email         String    @unique
+  phone         String?
+  passwordHash  String
+  role          Role      @default(STAFF)
+  isActive      Boolean   @default(true)
+  lastLoginAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      GameSession[] @relation("SessionOperator")
+  auditLogs     AuditLog[]
+}
+
+model Customer {
+  id            String    @id @default(cuid())
+  name          String
+  phone         String    @unique
+  email         String?
+  visitCount    Int       @default(0)
+  totalSpending Decimal   @default(0) @db.Decimal(10, 2)
+  lastVisitAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  bookings      Booking[]
+  sessions      GameSession[]
+  invoices      Invoice[]
+  contacts      ContactMessage[]
+}
+
+model PoolTable {
+  id          String      @id @default(cuid())
+  name        String      @unique
+  status      AssetStatus @default(AVAILABLE)
+  hourlyRate  Decimal     @default(300) @db.Decimal(10, 2)
+  isActive    Boolean     @default(true)
+  sessions    GameSession[]
+  bookings    Booking[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model Ps5Station {
+  id          String      @id @default(cuid())
+  name        String      @unique
+  status      AssetStatus @default(AVAILABLE)
+  hourlyRate  Decimal     @default(300) @db.Decimal(10, 2)
+  isActive    Boolean     @default(true)
+  sessions    GameSession[]
+  bookings    Booking[]
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+}
+
+model Booking {
+  id            String        @id @default(cuid())
+  customerId    String
+  customer      Customer      @relation(fields: [customerId], references: [id])
+  assetType     AssetType
+  poolTableId   String?
+  poolTable     PoolTable?    @relation(fields: [poolTableId], references: [id])
+  ps5StationId  String?
+  ps5Station    Ps5Station?   @relation(fields: [ps5StationId], references: [id])
+  startsAt      DateTime
+  endsAt        DateTime
+  status        BookingStatus @default(CONFIRMED)
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([startsAt, endsAt])
+  @@index([assetType, status])
+}
+
+model GameSession {
+  id             String        @id @default(cuid())
+  customerId     String?
+  customer       Customer?     @relation(fields: [customerId], references: [id])
+  operatorId     String?
+  operator       User?         @relation("SessionOperator", fields: [operatorId], references: [id])
+  assetType      AssetType
+  poolTableId    String?
+  poolTable      PoolTable?    @relation(fields: [poolTableId], references: [id])
+  ps5StationId   String?
+  ps5Station     Ps5Station?   @relation(fields: [ps5StationId], references: [id])
+  status         SessionStatus @default(ACTIVE)
+  startedAt      DateTime      @default(now())
+  pausedAt       DateTime?
+  resumedAt      DateTime?
+  endedAt        DateTime?
+  pausedSeconds  Int           @default(0)
+  hourlyRate     Decimal       @db.Decimal(10, 2)
+  invoice        Invoice?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model Invoice {
+  id            String        @id @default(cuid())
+  sessionId     String        @unique
+  session       GameSession   @relation(fields: [sessionId], references: [id])
+  customerId    String?
+  customer      Customer?     @relation(fields: [customerId], references: [id])
+  durationMins  Int
+  subtotal      Decimal       @db.Decimal(10, 2)
+  tax           Decimal       @default(0) @db.Decimal(10, 2)
+  total         Decimal       @db.Decimal(10, 2)
+  paymentStatus PaymentStatus @default(PENDING)
+  razorpayOrderId String?
+  createdAt     DateTime      @default(now())
+}
+
+model Tournament {
+  id          String           @id @default(cuid())
+  name        String
+  game        String
+  startsAt    DateTime
+  status      TournamentStatus @default(DRAFT)
+  winnerName  String?
+  players     TournamentPlayer[]
+  matches     TournamentMatch[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model TournamentPlayer {
+  id           String      @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  name         String
+  phone        String?
+  seed         Int?
+  createdAt    DateTime    @default(now())
+}
+
+model TournamentMatch {
+  id           String      @id @default(cuid())
+  tournamentId String
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  round        Int
+  playerA      String
+  playerB      String?
+  winner       String?
+  scheduledAt  DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+}
+
+model InventoryItem {
+  id          String            @id @default(cuid())
+  name        String
+  category    InventoryCategory
+  quantity    Int               @default(0)
+  lowStockAt  Int               @default(5)
+  unitPrice   Decimal           @default(0) @db.Decimal(10, 2)
+  isActive    Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+}
+
+model GalleryAlbum {
+  id        String         @id @default(cuid())
+  title     String
+  slug      String         @unique
+  photos    GalleryPhoto[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+}
+
+model GalleryPhoto {
+  id          String       @id @default(cuid())
+  albumId     String?
+  album       GalleryAlbum? @relation(fields: [albumId], references: [id], onDelete: SetNull)
+  publicId    String
+  secureUrl   String
+  alt         String?
+  createdAt   DateTime     @default(now())
+}
+
+model ContactMessage {
+  id          String    @id @default(cuid())
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id])
+  name        String
+  phone       String
+  email       String?
+  message     String
+  isRead      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+}
+
+model Notification {
+  id          String              @id @default(cuid())
+  channel     NotificationChannel
+  recipient   String
+  subject     String?
+  body        String
+  status      String              @default("QUEUED")
+  metadata    Json?
+  createdAt   DateTime            @default(now())
+  sentAt      DateTime?
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  device    String?
+  createdAt DateTime @default(now())
+}
